@@ -218,3 +218,31 @@ def test_setup_page_explains_other_apps_without_exposing_a_link(client):
     for expected in ("claude mcp add --transport http", "codex mcp add", "httpUrl", "mcpServers", "Developer mode", "Muse", "{{LINK}}"):
         assert expected in page
     assert "/mcp/" not in page  # the page is static and holds no one's link
+
+
+def test_key_in_a_header_works_like_the_link(client, monkeypatch):
+    """Apps with a 'website + key' form (e.g. Muse) send the key as a header to /mcp."""
+    c, _ = client
+    connector, key = onboard(c)
+    c.post("/api/token", content=f'{{"key":"{key}","uid":"u","refreshToken":"r"}}')
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    base = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    for header in ({"Authorization": f"Bearer {connector}"}, {"Authorization": connector}, {"X-API-Key": connector}):
+        r = c.post("/mcp", json=body, headers={**base, **header})
+        assert r.status_code == 200, header
+        assert "cheesefork_get_schedule" in {t["name"] for t in r.json()["result"]["tools"]}
+    assert c.post(f"/mcp/{connector}", json=body, headers=base).status_code == 200  # the URL form still works
+
+    for bad in ({}, {"Authorization": "Bearer nope"}, {"Authorization": "Bearer "}):
+        r = c.post("/mcp", json=body, headers={**base, **bad})
+        assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer", bad
+    assert c.post("/mcp/nope", json=body, headers=base).status_code == 404  # unchanged for the URL form
+    assert c.post("/mcpx", json=body, headers=base).status_code in (404, 405)  # not swallowed by the MCP route
+
+
+def test_setup_page_has_the_website_and_key_fields_for_muse(client):
+    c, _ = client
+    page = c.get("/").text
+    assert "{{ENDPOINT}}" in page and "{{KEY}}" in page and "Add custom connector" in page
+    assert "improve its AI" in page  # the privacy warning from Meta's own dialog
+    assert "/mcp/" not in page

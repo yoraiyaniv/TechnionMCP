@@ -191,15 +191,20 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
     <h3>Codex</h3>
     <pre class=snip>codex mcp add technion --url {{LINK}}</pre>
 
-    <h3>Muse (Meta)</h3>
-    <p>Muse has no &ldquo;add MCP server&rdquo; setting. You ask Muse to build the connection:</p>
+    <h3>Muse (Meta), and any app with a &ldquo;website + key&rdquo; form</h3>
+    <p>In Muse, open the settings for connectors and choose <b>Add custom connector</b>. It has two fields:</p>
     <ol>
-     <li>Message Muse: &ldquo;Build a custom integration to this MCP server and save it as a skill. It is reachable over HTTP and needs no authentication.&rdquo; Then give it your link.</li>
-     <li>Let it test the tools, and check the skill was saved.</li>
-     <li>In Muse&rsquo;s settings, leave approvals on for anything that changes your data, such as editing your CheeseFork schedule.</li>
+     <li><b>Website:</b> <pre class=snip>{{ENDPOINT}}</pre></li>
+     <li><b>The key field</b> (it is masked, which is why it is the right place for a secret):
+      <pre class=snip>{{KEY}}</pre></li>
     </ol>
-    <p class=muted>Heads up: this is from third-party guides, not Meta&rsquo;s own docs, and has not been tested here. Muse may keep your link in the chat history.
-    If you are worried about that, press &ldquo;Disconnect and delete my data&rdquo; below and connect again to get a new link. Meta does not review custom connectors.</p>
+    <p class=muted>The key is the last part of your link. Don&rsquo;t paste your link or key into a Muse chat message: that
+    leaves it in the conversation history.</p>
+    <p><b>Read this before connecting Moodle to Muse.</b> Muse&rsquo;s own dialog says information from a connector becomes part of
+    your AI interactions, which Meta uses to improve its AI, and that Meta does not review custom connectors. Whatever the tools
+    return, such as your course list, would be covered by that. If that is not acceptable to you, don&rsquo;t connect it there.
+    If your link or key was ever pasted somewhere you don&rsquo;t trust, press &ldquo;Disconnect and delete my data&rdquo; below
+    and connect again to get a new one.</p>
 
     <p class=muted>Not tested in every app. If a menu or file name differs, check that app&rsquo;s own MCP help for &ldquo;remote&rdquo; or &ldquo;streamable HTTP&rdquo; servers.</p>
    </details>
@@ -241,7 +246,11 @@ function render() {
   if (url) $("link").textContent = url;
   document.querySelectorAll(".snip").forEach((el) => {
     el.dataset.tpl = el.dataset.tpl || el.textContent;  // keep the {{LINK}} template; fill in the user's link
-    el.textContent = el.dataset.tpl.split("{{LINK}}").join(url || "YOUR-LINK");
+    // {{ENDPOINT}} is the address for apps with a separate key field; {{KEY}} is the secret part of the link
+    let endpoint = "YOUR-ENDPOINT", key = "YOUR-KEY";
+    try { const u = new URL(url); endpoint = u.origin + "/mcp"; key = u.pathname.split("/").filter(Boolean).pop(); } catch (e) {}
+    el.textContent = el.dataset.tpl.split("{{LINK}}").join(url || "YOUR-LINK")
+      .split("{{ENDPOINT}}").join(endpoint).split("{{KEY}}").join(key);
   });
 }
 function remember(u) {
@@ -419,21 +428,37 @@ async def delete(request: Request) -> Response:
     return JSONResponse({"deleted": ok}, 200 if ok else 404)
 
 
+def key_from_headers(scope) -> str | None:
+    """The user's key when sent as a header instead of in the URL, for apps with a 'website + key' form.
+
+    Accepts `Authorization: Bearer <key>`, a bare `Authorization: <key>`, or `X-API-Key: <key>`.
+    """
+    headers = {k.decode("latin-1").lower(): v.decode("latin-1").strip() for k, v in scope["headers"]}
+    value = headers.get("authorization") or headers.get("x-api-key") or ""
+    if value.lower().startswith("bearer "):
+        value = value[7:].strip()
+    return value or None
+
+
 class Router:
-    """Routes /mcp/<secret> to the MCP app with that user's CheeseFork doc in context."""
+    """Routes /mcp/<secret> (key in the URL) or /mcp with a key header to the MCP app, with that user's logins in context."""
 
     def __init__(self, web: Starlette, mcp_app):
         self.web = web
         self.mcp_app = mcp_app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "lifespan" or not scope["path"].startswith("/mcp/"):
+        path = scope.get("path", "")  # lifespan events have no path
+        if scope["type"] == "lifespan" or not (path == "/mcp" or path.startswith("/mcp/")):
             return await self.web(scope, receive, send)
-        secret = scope["path"].split("/")[2]
+        via_header = path in ("/mcp", "/mcp/")
+        secret = key_from_headers(scope) if via_header else path.split("/")[2]
         store: Store = self.web.state.store
-        creds = store.credentials_for(secret)
-        moodle = store.moodle_for(secret, moodle_site())
+        creds = store.credentials_for(secret) if secret else None
+        moodle = store.moodle_for(secret, moodle_site()) if secret else None
         if not creds and not moodle:
+            if via_header:  # tell the client its key is missing or wrong, so it shows an auth error
+                return await Response("Missing or unknown key", 401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
             return await Response("Unknown or not connected", 404)(scope, receive, send)
         if creds:
             tokens = TokenSource(creds, on_refresh=lambda c: store.update_refresh(secret, c))
