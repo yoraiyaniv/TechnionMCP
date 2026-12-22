@@ -12,7 +12,7 @@ COPY pyproject.toml ./
 COPY src ./src
 COPY extension ./extension
 RUN pip install ".[hosted]" \
-    && useradd --uid 10001 --no-create-home app \
+    && useradd --uid 10001 --create-home app \
     && mkdir /data && chown app /data
 
 # TECHNION_MCP_SECRET_KEY and TECHNION_MCP_PUBLIC_URL must be provided at run time (never baked in).
