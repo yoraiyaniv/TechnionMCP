@@ -246,3 +246,28 @@ def test_setup_page_has_the_website_and_key_fields_for_muse(client):
     assert "{{ENDPOINT}}" in page and "{{KEY}}" in page and "Add custom connector" in page
     assert "improve its AI" in page  # the privacy warning from Meta's own dialog
     assert "/mcp/" not in page
+
+
+def test_key_in_the_path_tolerates_client_url_quirks_but_not_wrong_keys(client, caplog):
+    """A client that joins '/mcp/' and '/key', or pastes the key with stray whitespace, must still connect."""
+    c, _ = client
+    connector, key = onboard(c)
+    c.post("/api/token", content=f'{{"key":"{key}","uid":"u","refreshToken":"r"}}')
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    h = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    for path in (f"/mcp/{connector}", f"/mcp/{connector}/", f"/mcp//{connector}", f"/mcp///{connector}//",
+                 f"/mcp/{connector}%20", f"/mcp/{connector}%0A", f"/mcp/%20{connector}", f"/mcp/{connector}%0D%0A"):
+        assert c.post(path, json=body, headers=h).status_code == 200, path
+
+    # Still exact otherwise: an altered key, a truncated key, and an extra segment glued on are all rejected.
+    for path in (f"/mcp/{connector}x", f"/mcp/{connector[:-1]}", f"/mcp/x{connector}", "/mcp/%20", "/mcp//"):
+        assert c.post(path, json=body, headers=h).status_code in (404, 401), path
+
+    # Rejections are logged by shape only: never the key's real characters.
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="technion_mcp.hosted"):
+        c.post(f"/mcp//{connector[:-1]}x ", json=body, headers=h)
+    text = " ".join(r.getMessage() for r in caplog.records)
+    expected_shape = "/xxx//" + "x" * len(connector) + " "  # the key's letters are masked; the double slash and space stay visible
+    assert f"unknown key via path, shape {expected_shape!r}" in text
+    assert connector[:8] not in text and connector[-8:] not in text
