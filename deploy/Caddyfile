@@ -1,0 +1,22 @@
+{
+	# Caddy writes no access log by default, but its ERROR log includes the request path, and in this app the
+	# path /mcp/<secret> is a user's private link. Strip request details from every log line.
+	log {
+		format filter {
+			wrap console
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	reverse_proxy app:8000
+}

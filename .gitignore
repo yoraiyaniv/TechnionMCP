@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 *.db
 extension-dev/
+deploy/.env
+deploy/backups/
