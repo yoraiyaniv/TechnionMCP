@@ -45,6 +45,27 @@ health check. Run a single instance: the user store is one SQLite file on the `/
 daily together with an offline copy of `TECHNION_MCP_SECRET_KEY`, and test a restore. `/api/start` and the Moodle
 endpoints are rate-limited per client address (60 and 120 per hour).
 
+## Using the link in other apps
+The private link is a standard remote (streamable HTTP) MCP server with no extra sign-in, so any app that supports
+remote MCP servers can use it. The setup page shows these steps with the user's own link filled in. Put the link in
+user-level settings, never in a project folder that gets shared or committed.
+
+| App | How |
+| --- | --- |
+| Claude (claude.ai, desktop) | Settings → Connectors → Add custom connector, paste the link |
+| Claude Code | `claude mcp add --transport http technion <link>` |
+| ChatGPT | Settings → Connectors (Apps) → Advanced → Developer mode on; create a connector with the link, authentication **No authentication**; enable it in the chat. Needs a plan or workspace that allows custom connectors |
+| Cursor | `~/.cursor/mcp.json`: `{"mcpServers": {"technion": {"url": "<link>"}}}` |
+| VS Code (Copilot) | Command Palette → **MCP: Add Server** → HTTP, or user `mcp.json`: `{"servers": {"technion": {"type": "http", "url": "<link>"}}}` |
+| Gemini CLI | `~/.gemini/settings.json`: `{"mcpServers": {"technion": {"httpUrl": "<link>"}}}`, then `/mcp` to check |
+| Codex | `codex mcp add technion --url <link>` |
+| Muse (Meta) | No settings screen: ask Muse to "build a custom integration to this MCP server", reachable over HTTP with no authentication, and save it as a skill. Keep approvals on for actions that change data |
+
+These come from each app's public docs and third-party guides, and were not all tried against this server. The Muse
+steps are the least certain: they are from third-party guides and not Meta's docs, and Muse may keep the link in the
+chat history (if that worries you, use "Disconnect and delete my data" and connect again for a new link). The server
+has to be on a public HTTPS address for any hosted app (Claude, ChatGPT, Muse) to reach it.
+
 ## Local
     technion-mcp cheesefork-login   # needs a pasted token, see hosted flow
     technion-mcp serve
