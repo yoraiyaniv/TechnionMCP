@@ -25,6 +25,7 @@ from ..cheesefork.tools import register
 from ..client import MoodleClient
 from ..moodle_tools import NotConnected, current_client
 from ..moodle_tools import register as register_moodle
+from ..threaded import in_thread
 from .ratelimit import RateLimiter
 from .store import Store
 
@@ -49,6 +50,10 @@ def build_mcp() -> FastMCP:
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    # The tools make blocking network calls (Moodle, CheeseFork). Run each in a worker thread, otherwise one slow
+    # call stalls every other user and the health check.
+    add_tool = mcp.tool
+    mcp.tool = lambda *a, **k: (lambda fn: add_tool(*a, **k)(in_thread(fn)))
     register(mcp)
     register_moodle(mcp)
     return mcp

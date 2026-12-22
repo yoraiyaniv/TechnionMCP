@@ -42,7 +42,10 @@ def call(site: str, token: str | None, function: str, **params):
     body = resp.json()
     if isinstance(body, dict) and "exception" in body:
         if body.get("errorcode") == "invalidtoken":
-            raise TokenExpired("Moodle token expired or revoked. Run `technion-mcp login` again.")
+            raise TokenExpired(
+                "Moodle login expired or was revoked. Reconnect Moodle in the extension or on the setup page "
+                "(or run `technion-mcp login` if you use the local server)."
+            )
         raise MoodleError(f"{body.get('errorcode')}: {body.get('message')}")
     return body
 
