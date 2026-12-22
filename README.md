@@ -2,10 +2,10 @@
 
 MCP servers for Technion tools: Moodle (local) and CheeseFork (local or hosted).
 
-## Hosted CheeseFork (no install for users)
-Users open your site, click **Get started**, drag the "Connect CheeseFork" bookmark to their bookmarks bar,
-click it while signed in on cheesefork.cf, then paste their private connector link into
-Claude → Settings → Connectors → Add custom connector.
+## Hosted CheeseFork (single setup page)
+Users open the server's home page and follow three steps on it: install the extension (the page serves
+`/extension.zip`, pre-configured with the server's address), press **Connect** while signed in to cheesefork.cf,
+and paste the private link it shows into Claude → Settings → Connectors → Add custom connector.
 
 Run the server:
 
