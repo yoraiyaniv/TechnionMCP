@@ -1,4 +1,5 @@
-import re
+import io
+import zipfile
 
 import pytest
 from cryptography.fernet import Fernet
@@ -19,10 +20,8 @@ def client(tmp_path):
 
 
 def onboard(c):
-    page = c.post("/start").text
-    connector = re.search(r"/mcp/([\w-]+)", page).group(1)
-    key = re.search(r"key:'([\w-]+)'", page.replace("&#x27;", "'")).group(1)
-    return connector, key
+    body = c.post("/api/start").json()
+    return body["connector_url"].rsplit("/", 1)[-1], body["upload_key"]
 
 
 def rpc(c, connector, method, params=None, id=1):
@@ -59,7 +58,8 @@ def test_delete(client):
     c, store = client
     connector, key = onboard(c)
     c.post("/api/token", content=f'{{"key":"{key}","uid":"u","refreshToken":"r"}}')
-    assert "Deleted" in c.post("/delete", data={"connector": f"https://x/mcp/{connector}"}).text
+    assert c.post("/delete", data={"connector": f"https://x/mcp/{connector}"}).status_code == 200
+    assert c.post("/delete", data={"connector": f"https://x/mcp/{connector}"}).status_code == 404
     assert store.credentials_for(connector) is None
 
 
@@ -69,3 +69,42 @@ def test_api_start_for_extension(client):
     connector = body["connector_url"].rsplit("/", 1)[-1]
     assert c.post("/api/token", content=f'{{"key":"{body["upload_key"]}","uid":"u","refreshToken":"r"}}').status_code == 200
     assert store.credentials_for(connector).uid == "u"
+
+
+def test_setup_page_is_static_and_has_no_secrets(client):
+    c, _ = client
+    page = c.get("/").text
+    assert "id=connect" in page and "/extension.zip" in page
+    assert "/mcp/" not in page
+
+
+def test_extension_zip_points_at_this_server(client):
+    c, _ = client
+    r = c.get("/extension.zip")
+    assert r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    names = z.namelist()
+    assert "cheesefork-extension/manifest.json" in names and "cheesefork-extension/bridge.js" in names
+    assert 'SERVER_URL = "http://testserver"' in z.read("cheesefork-extension/config.js").decode()
+    assert "localhost:8000" not in z.read("cheesefork-extension/manifest.json").decode()
+
+
+def test_reconnect_reuses_link_and_wrong_link_is_refused(client):
+    c, store = client
+    connector, key = onboard(c)
+    c.post("/api/token", content=f'{{"key":"{key}","uid":"u","refreshToken":"old"}}')
+    r = c.post("/api/token", content=f'{{"connector":"{connector}","uid":"u2","refreshToken":"new"}}')
+    assert r.status_code == 200
+    creds = store.credentials_for(connector)
+    assert (creds.uid, creds.refresh_token) == ("u2", "new")
+    assert c.post("/api/token", content='{"connector":"nope","uid":"u","refreshToken":"x"}').status_code == 403
+
+
+def test_status_reflects_deletion(client):
+    c, _ = client
+    connector, key = onboard(c)
+    c.post("/api/token", content=f'{{"key":"{key}","uid":"u","refreshToken":"r"}}')
+    status = lambda: c.post("/api/status", content=f'{{"connector":"http://x/mcp/{connector}"}}').json()["connected"]
+    assert status() is True
+    c.post("/delete", data={"connector": connector})
+    assert status() is False
