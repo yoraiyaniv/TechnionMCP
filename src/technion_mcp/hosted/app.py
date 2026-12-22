@@ -17,22 +17,39 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from .. import auth as moodle_auth
 from ..cheesefork import service
 from ..cheesefork.auth import Credentials, TokenSource
 from ..cheesefork.firestore import SemesterDoc
 from ..cheesefork.tools import register
+from ..client import MoodleClient
+from ..moodle_tools import NotConnected, current_client
+from ..moodle_tools import register as register_moodle
 from .store import Store
 
 CHEESEFORK_ORIGIN = "https://cheesefork.cf"
 
+
+def moodle_site() -> str:
+    return os.environ.get("TECHNION_MCP_MOODLE_SITE", "https://moodle26.technion.ac.il").rstrip("/")
+
+
+class CheeseForkNotConnected:
+    """Stand-in for a user without CheeseFork, so tools never fall back to the server's own credentials."""
+
+    def __getattr__(self, name):
+        raise RuntimeError("CheeseFork is not connected for this link. Open the extension and click Connect CheeseFork.")
+
+
 def build_mcp() -> FastMCP:
     mcp = FastMCP(
-        "cheesefork",
+        "technion",
         stateless_http=True,
         json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
     register(mcp)
+    register_moodle(mcp)
     return mcp
 
 
@@ -45,7 +62,7 @@ def base_url(request: Request) -> str:
 
 
 SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>CheeseFork for Claude</title>
+<title>Technion for Claude</title>
 <style>
  :root{--bg:#fafafa;--fg:#1d1d1f;--muted:#6b6b70;--card:#fff;--line:#e3e3e8;--accent:#f5b400;--ok:#0a7d33;--err:#b00020;--code:#f0f0f3}
  @media (prefers-color-scheme:dark){:root{--bg:#121214;--fg:#f2f2f7;--muted:#a0a0a8;--card:#1c1c1e;--line:#333338;--ok:#52d27a;--err:#ff6b6b;--code:#2c2c2e}}
@@ -67,12 +84,13 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
  pre{white-space:pre-wrap;word-break:break-all;background:var(--code);padding:.7rem .9rem;border-radius:10px;margin:.6rem 0;font-size:.85rem}
  .ok{color:var(--ok)} .err{color:var(--err)} .row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
  footer{color:var(--muted);font-size:.85rem;margin-top:2rem}
+ .acct{border-top:1px solid var(--line);margin-top:.9rem;padding-top:.7rem}
 </style>
 <main>
 <div class=brand>&#129472;</div>
-<h1>CheeseFork for Claude</h1>
-<p class=lead>Let Claude see and edit your CheeseFork schedule. Three quick steps, about a minute.</p>
-<div class=banner id=welcome hidden>Extension installed! Next: connect your CheeseFork account.</div>
+<h1>Technion for Claude</h1>
+<p class=lead>Let Claude see your Moodle courses and edit your CheeseFork schedule. Three quick steps, about a minute.</p>
+<div class=banner id=welcome hidden>Extension installed! Next: connect your accounts.</div>
 
 <section class="step active" id=s1>
  <div class=num id=n1>1</div>
@@ -93,10 +111,18 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
 <section class="step locked" id=s2>
  <div class=num id=n2>2</div>
  <div>
-  <h2>Connect your CheeseFork account</h2>
-  <p class=muted>Sign in at <a href="https://cheesefork.cf" target=_blank>cheesefork.cf</a>, then press the button.
-  The extension passes your login to this server (stored encrypted) and brings back your private link.</p>
-  <div class=row><button id=connect disabled>Connect</button></div>
+  <h2>Connect your accounts</h2>
+  <p class=muted>Connect one or both. The extension passes your logins to this server (stored encrypted) and brings back your private link.</p>
+  <div class=acct>
+   <b>Moodle</b> <span id=moodle-state class=muted></span>
+   <p class=muted>A Technion login tab opens and closes by itself once you are connected.</p>
+   <div class=row><button id=connect-moodle disabled>Connect Moodle</button></div>
+  </div>
+  <div class=acct>
+   <b>CheeseFork</b> <span id=cf-state class=muted></span>
+   <p class=muted>Sign in at <a href="https://cheesefork.cf" target=_blank>cheesefork.cf</a> first, then press the button.</p>
+   <div class=row><button id=connect disabled>Connect CheeseFork</button></div>
+  </div>
   <p id=msg></p>
  </div>
 </section>
@@ -111,14 +137,14 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
     <li>Paste your private link. It works like a password, so keep it to yourself.
      <pre id=link></pre>
      <div class=row><button id=copy>Copy link</button></div></li>
-    <li>Then ask Claude: &ldquo;show my CheeseFork schedule&rdquo;.</li>
+    <li>Then ask Claude, for example: &ldquo;list my Moodle courses&rdquo; or &ldquo;show my CheeseFork schedule&rdquo;.</li>
    </ol>
    <p class=row><button id=del class=ghost>Disconnect and delete my data</button></p>
   </div>
   <p class=muted id=s3-wait>Your link will appear here after step 2.</p>
  </div>
 </section>
-<footer>Unofficial. Uses CheeseFork's own storage format, so it may break if the site changes.</footer>
+<footer>Unofficial. CheeseFork uses its own storage format, so it may break if that site changes. A Moodle login gives access to your whole Moodle account, so keep your link private.</footer>
 </main>
 
 <script>
@@ -128,6 +154,8 @@ const hasExt = () => document.documentElement.dataset.cheeseforkExt === "1";
 let url = null;
 try { url = localStorage.getItem("connectorUrl"); } catch (e) {}
 const welcome = new URLSearchParams(location.search).get("welcome");
+let st = null;  // which services the server says are connected behind our link; null until known
+const linked = () => !!url && (!st || st.connected);
 
 function setStep(id, state) { $(id).className = "step " + state; }
 function render() {
@@ -136,33 +164,60 @@ function render() {
   $("ext-status").className = on ? "ok" : "muted";
   $("ext-help").hidden = on;
   $("connect").disabled = !on;
+  $("connect-moodle").disabled = !on;
+  const mark = (id, ok) => { $(id).textContent = ok ? "\u2713 connected" : ""; $(id).className = ok ? "ok" : "muted"; };
+  mark("cf-state", st && st.cheesefork); mark("moodle-state", st && st.moodle);
   $("welcome").hidden = !(welcome && on);
   $("n1").textContent = on ? "\u2713" : "1";
   setStep("s1", on ? "done" : "active");
-  setStep("s2", !on ? "locked" : url ? "done" : "active");
-  $("n2").textContent = url ? "\u2713" : "2";
-  setStep("s3", url ? "active" : "locked");
-  $("result").hidden = !url; $("s3-wait").hidden = !!url;
+  setStep("s2", !on ? "locked" : linked() ? "done" : "active");
+  $("n2").textContent = linked() ? "\u2713" : "2";
+  setStep("s3", linked() ? "active" : "locked");
+  $("result").hidden = !linked(); $("s3-wait").hidden = linked();
   if (url) $("link").textContent = url;
 }
-function showLink(u) {
+function remember(u) {
   url = u;
   try { localStorage.setItem("connectorUrl", u); } catch (e) {}
-  say("Connected.", "ok"); render();
+}
+function showLink(u) {
+  remember(u);
+  st = Object.assign({cheesefork: false, moodle: false}, st, {connected: true, cheesefork: true});
+  say("CheeseFork connected.", "ok"); render();
+}
+function refreshStatus() {
+  return fetch("/api/status", {method: "POST", body: JSON.stringify({connector: url})}).then((r) => r.json()).then((d) => {
+    st = d;
+    if (!d.connected && !waitingForMoodle) { url = null; try { localStorage.removeItem("connectorUrl"); } catch (e) {} }
+    render(); return d;
+  });
+}
+let waitingForMoodle = false;
+async function waitForMoodle() {
+  waitingForMoodle = true;
+  for (let i = 0; i < 150; i++) {  // up to 5 minutes
+    await new Promise((r) => setTimeout(r, 2000));
+    const d = await refreshStatus().catch(() => null);
+    if (d && d.moodle) { say("Moodle connected.", "ok"); break; }
+  }
+  waitingForMoodle = false;
 }
 render();
-if (url) {
-  fetch("/api/status", {method: "POST", body: JSON.stringify({connector: url})}).then((r) => r.json()).then((d) => {
-    if (!d.connected) { url = null; try { localStorage.removeItem("connectorUrl"); } catch (e) {} render(); }
-  }).catch(() => {});
-}
+if (url) refreshStatus().catch(() => {});
 document.addEventListener("cheesefork-ext-ready", render);
 const poll = setInterval(render, 500); setTimeout(() => clearInterval(poll), 30000);
 
 $("connect").onclick = () => { say("Connecting\u2026"); window.postMessage({type: "cf-connect"}, location.origin); };
+$("connect-moodle").onclick = () => { say("Opening the Moodle login\u2026"); window.postMessage({type: "cf-connect-moodle"}, location.origin); };
 window.addEventListener("message", (e) => {
   if (e.source !== window || !e.data || e.data.type !== "cf-connect-result") return;
-  if (e.data.ok) { showLink(e.data.connectorUrl); if (e.data.reused) say("Reconnected. Your link is unchanged.", "ok"); }
+  if (e.data.service === "moodle") {
+    if (!e.data.ok) return say(e.data.message, "err");
+    remember(e.data.connectorUrl);
+    st = st || {connected: false, cheesefork: false, moodle: false};
+    say("Log in to Moodle in the new tab. It closes by itself when you are connected.");
+    render(); waitForMoodle();
+  } else if (e.data.ok) { showLink(e.data.connectorUrl); if (e.data.reused) say("Reconnected. Your link is unchanged.", "ok"); }
   else say(e.data.message, "err");
 });
 $("copy").onclick = async () => { await navigator.clipboard.writeText(url); $("copy").textContent = "Copied!"; setTimeout(() => $("copy").textContent = "Copy link", 1500); };
@@ -171,7 +226,7 @@ $("del").onclick = async () => {
   const r = await fetch("/delete", {method: "POST", body: new URLSearchParams({connector: url})});
   window.postMessage({type: "cf-forget"}, location.origin);
   try { localStorage.removeItem("connectorUrl"); } catch (e) {}
-  url = null; render();
+  url = null; st = null; render();
   say(r.ok ? "Deleted. Your login was removed from this server." : "Nothing to delete.", r.ok ? "ok" : "err");
 };
 </script>"""
@@ -224,12 +279,50 @@ async def api_token(request: Request) -> Response:
 
 
 async def api_status(request: Request) -> Response:
-    """Does this connector link still exist and have a login? (the link itself is the credential)"""
+    """Does this connector link still exist, and which logins are behind it? (the link itself is the credential)"""
     try:
         connector = str(json.loads(await request.body())["connector"]).rstrip("/").rsplit("/", 1)[-1]
     except (ValueError, KeyError):
         return JSONResponse({"error": "bad request"}, 400)
-    return JSONResponse({"connected": request.app.state.store.credentials_for(connector) is not None})
+    return JSONResponse(request.app.state.store.status(connector))
+
+
+async def _connector_body(request: Request, *fields: str) -> dict | None:
+    try:
+        data = json.loads(await request.body())
+        body = {f: str(data[f]) for f in fields}
+        body["connector"] = str(data["connector"]).rstrip("/").rsplit("/", 1)[-1]
+        return body
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+async def api_moodle_start(request: Request) -> Response:
+    """Extension step 1: issue a passport and return the Moodle SSO launch URL to open."""
+    body = await _connector_body(request)
+    if body is None:
+        return JSONResponse({"error": "bad request"}, 400)
+    passport = request.app.state.store.new_moodle_passport(body["connector"])
+    if passport is None:
+        return JSONResponse({"error": "unknown link"}, 403)
+    return JSONResponse({"launch_url": moodle_auth.launch_url(moodle_site(), passport)})
+
+
+async def api_moodle_token(request: Request) -> Response:
+    """Extension step 2: the extension caught the moodlemobile:// redirect; verify and store it."""
+    body = await _connector_body(request, "callback")
+    if body is None:
+        return JSONResponse({"error": "bad request"}, 400)
+    store: Store = request.app.state.store
+    passport = store.moodle_passport(body["connector"])
+    if not passport:
+        return JSONResponse({"error": "no Moodle login in progress"}, 403)
+    try:
+        creds = moodle_auth.decode_callback(body["callback"], moodle_site(), passport)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    store.save_moodle(body["connector"], creds)
+    return JSONResponse({"ok": True})
 
 
 async def delete(request: Request) -> Response:
@@ -252,14 +345,21 @@ class Router:
         secret = scope["path"].split("/")[2]
         store: Store = self.web.state.store
         creds = store.credentials_for(secret)
-        if not creds:
+        moodle = store.moodle_for(secret, moodle_site())
+        if not creds and not moodle:
             return await Response("Unknown or not connected", 404)(scope, receive, send)
-        tokens = TokenSource(creds, on_refresh=lambda c: store.update_refresh(secret, c))
-        reset = service.current_doc.set(SemesterDoc(tokens, creds.uid))
+        if creds:
+            tokens = TokenSource(creds, on_refresh=lambda c: store.update_refresh(secret, c))
+            doc = SemesterDoc(tokens, creds.uid)
+        else:
+            doc = CheeseForkNotConnected()
+        doc_reset = service.current_doc.set(doc)
+        moodle_reset = current_client.set(MoodleClient(moodle) if moodle else NotConnected())
         try:
             await self.mcp_app(dict(scope, path="/mcp"), receive, send)
         finally:
-            service.current_doc.reset(reset)
+            current_client.reset(moodle_reset)
+            service.current_doc.reset(doc_reset)
 
 
 def create_app(store: Store | None = None) -> Router:
@@ -278,6 +378,8 @@ def create_app(store: Store | None = None) -> Router:
             Route("/api/start", api_start, methods=["POST"]),
             Route("/api/token", api_token, methods=["POST", "OPTIONS"]),
             Route("/api/status", api_status, methods=["POST"]),
+            Route("/api/moodle/start", api_moodle_start, methods=["POST"]),
+            Route("/api/moodle/token", api_moodle_token, methods=["POST"]),
             Route("/delete", delete, methods=["POST"]),
         ],
         lifespan=lifespan,

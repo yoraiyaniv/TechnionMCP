@@ -7,6 +7,9 @@ window.addEventListener("message", async (e) => {
   if (e.data.type === "cf-connect") {
     const reply = await chrome.runtime.sendMessage({ type: "connect" });
     window.postMessage({ type: "cf-connect-result", ...reply }, location.origin);
+  } else if (e.data.type === "cf-connect-moodle") {
+    const reply = await chrome.runtime.sendMessage({ type: "connect-moodle" });
+    window.postMessage({ type: "cf-connect-result", service: "moodle", ...reply }, location.origin);
   } else if (e.data.type === "cf-forget") {
     await chrome.runtime.sendMessage({ type: "forget" });
   }

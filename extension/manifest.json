@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "CheeseFork for Claude",
-  "version": "0.3.0",
-  "description": "Connect your CheeseFork account to Claude in one click.",
+  "name": "Technion for Claude",
+  "version": "0.4.0",
+  "description": "Connect your Moodle and CheeseFork accounts to Claude in one click.",
   "icons": { "16": "icon-16.png", "48": "icon-48.png", "128": "icon-128.png" },
-  "permissions": ["scripting", "storage"],
-  "host_permissions": ["https://cheesefork.cf/*", "http://localhost:8000/*"],
+  "permissions": ["scripting", "storage", "webRequest"],
+  "host_permissions": ["https://cheesefork.cf/*", "https://moodle26.technion.ac.il/*", "http://localhost:8000/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["http://localhost:8000/*"], "js": ["bridge.js"], "run_at": "document_start" }

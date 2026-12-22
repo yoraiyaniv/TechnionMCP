@@ -26,7 +26,7 @@ def test_decode_callback_rejects_wrong_site_id():
 def test_invalid_token_raises_token_expired(monkeypatch):
     body = {"exception": "moodle_exception", "errorcode": "invalidtoken", "message": "x"}
     monkeypatch.setattr(
-        httpx, "post", lambda *a, **k: httpx.Response(200, json=body, request=httpx.Request("POST", "http://x"))
+        client._http, "post", lambda *a, **k: httpx.Response(200, json=body, request=httpx.Request("POST", "http://x"))
     )
     with pytest.raises(client.TokenExpired):
         client.call("https://m.x", "t", "core_webservice_get_site_info")
