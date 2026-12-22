@@ -25,6 +25,7 @@ from ..cheesefork.tools import register
 from ..client import MoodleClient
 from ..moodle_tools import NotConnected, current_client
 from ..moodle_tools import register as register_moodle
+from .ratelimit import RateLimiter
 from .store import Store
 
 CHEESEFORK_ORIGIN = "https://cheesefork.cf"
@@ -253,8 +254,23 @@ async def extension_zip(request: Request) -> Response:
                     headers={"Content-Disposition": 'attachment; filename="cheesefork-extension.zip"'})
 
 
+def too_many(request: Request, bucket: str) -> Response | None:
+    """429 if this client address used up the bucket. Limits are per address and generous, since a campus shares one."""
+    ip = request.client.host if request.client else "unknown"
+    if request.app.state.limits[bucket].allow(ip):
+        return None
+    return JSONResponse({"error": "too many requests, try again later"}, 429, {"Retry-After": "3600"})
+
+
+async def healthz(request: Request) -> Response:
+    request.app.state.store.db.execute("SELECT 1")  # fails (500) if the database is unusable
+    return JSONResponse({"ok": True})
+
+
 async def api_start(request: Request) -> Response:
     """Used by the browser extension: create a user and return its connector link + upload key."""
+    if (limited := too_many(request, "start")) is not None:
+        return limited
     connector, upload = request.app.state.store.create_user()
     return JSONResponse({"connector_url": f"{base_url(request)}/mcp/{connector}", "upload_key": upload})
 
@@ -299,6 +315,8 @@ async def _connector_body(request: Request, *fields: str) -> dict | None:
 
 async def api_moodle_start(request: Request) -> Response:
     """Extension step 1: issue a passport and return the Moodle SSO launch URL to open."""
+    if (limited := too_many(request, "moodle")) is not None:
+        return limited
     body = await _connector_body(request)
     if body is None:
         return JSONResponse({"error": "bad request"}, 400)
@@ -310,6 +328,8 @@ async def api_moodle_start(request: Request) -> Response:
 
 async def api_moodle_token(request: Request) -> Response:
     """Extension step 2: the extension caught the moodlemobile:// redirect; verify and store it."""
+    if (limited := too_many(request, "moodle")) is not None:
+        return limited
     body = await _connector_body(request, "callback")
     if body is None:
         return JSONResponse({"error": "bad request"}, 400)
@@ -374,6 +394,7 @@ def create_app(store: Store | None = None) -> Router:
     web = Starlette(
         routes=[
             Route("/", home),
+            Route("/healthz", healthz),
             Route("/extension.zip", extension_zip),
             Route("/api/start", api_start, methods=["POST"]),
             Route("/api/token", api_token, methods=["POST", "OPTIONS"]),
@@ -385,10 +406,13 @@ def create_app(store: Store | None = None) -> Router:
         lifespan=lifespan,
     )
     web.state.store = store or make_store()
+    web.state.limits = {"start": RateLimiter(60, 3600), "moodle": RateLimiter(120, 3600)}
     return Router(web, mcp_app)
 
 
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(create_app(), host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", "8000")))
+    # access_log is off on purpose: the request path /mcp/<secret> is the user's private link.
+    uvicorn.run(create_app(), host=os.environ.get("HOST", "0.0.0.0"), port=int(os.environ.get("PORT", "8000")),
+                access_log=False)

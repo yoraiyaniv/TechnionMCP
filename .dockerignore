@@ -1,0 +1,9 @@
+.git
+.github
+.venv
+extension-dev
+extension/test
+tests
+**/__pycache__
+.pytest_cache
+*.db
