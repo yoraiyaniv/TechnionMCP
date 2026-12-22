@@ -1,15 +1,33 @@
 <!doctype html>
 <meta charset="utf-8">
 <style>
-  body { font: 14px system-ui; width: 320px; padding: 12px; }
-  button { padding: 8px 12px; font-size: 14px; cursor: pointer; }
-  #link { word-break: break-all; background: #eee; padding: 8px; margin: 8px 0; font-size: 12px; }
-  .err { color: #b00020; }
+  :root { --bg:#fff; --fg:#1d1d1f; --muted:#6b6b70; --card:#f4f4f6; --accent:#f5b400; --ok:#0a7d33; --err:#b00020; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1c1e; --fg:#f2f2f7; --muted:#a0a0a8; --card:#2c2c2e; --ok:#52d27a; --err:#ff6b6b; } }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.45 system-ui, sans-serif; width: 340px; margin: 0; padding: 16px; background: var(--bg); color: var(--fg); }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  header img { width: 32px; height: 32px; }
+  h1 { font-size: 16px; margin: 0; } header small { color: var(--muted); }
+  .status { padding: 10px 12px; border-radius: 10px; background: var(--card); margin-bottom: 12px; }
+  .status.ok { color: var(--ok); } .status.err { color: var(--err); }
+  #link { display: block; word-break: break-all; background: var(--card); border-radius: 10px; padding: 10px 12px;
+          font: 12px ui-monospace, monospace; margin-bottom: 10px; user-select: all; }
+  .row { display: flex; gap: 8px; }
+  button { flex: 1; padding: 10px 12px; font-size: 14px; font-weight: 600; border: 0; border-radius: 10px; cursor: pointer; }
+  .primary { background: var(--accent); color: #000; } .secondary { background: var(--card); color: var(--fg); }
+  button:disabled { opacity: .6; cursor: default; }
+  footer { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  a { color: inherit; }
 </style>
-<h3>CheeseFork for Claude</h3>
-<div id="msg"></div>
-<pre id="link" hidden></pre>
-<button id="go">Connect my CheeseFork</button>
-<button id="copy" hidden>Copy link</button>
+<header><img src="icon-48.png" alt=""><div><h1>CheeseFork for Claude</h1><small>Let Claude edit your schedule</small></div></header>
+<div id="msg" class="status">Sign in at cheesefork.cf, then press Connect.</div>
+<code id="link" hidden></code>
+<div class="row">
+  <button id="go" class="primary">Connect</button>
+  <button id="copy" class="secondary" hidden>Copy link</button>
+</div>
+<div class="row" style="margin-top:8px"><button id="del" class="secondary" hidden>Disconnect and delete my data</button></div>
+<footer><a id="setup" href="#" target="_blank">Open the setup guide</a></footer>
 <script src="config.js"></script>
+<script src="core.js"></script>
 <script src="popup.js"></script>

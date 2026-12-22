@@ -36,6 +36,15 @@ class Store:
             )
         return cur.rowcount == 1
 
+    def save_token_for_connector(self, connector: str, creds: Credentials) -> bool:
+        """Refresh the stored login for an existing connector link."""
+        with self.db:
+            cur = self.db.execute(
+                "UPDATE users SET uid = ?, token = ? WHERE connector_hash = ?",
+                (creds.uid, self.fernet.encrypt(creds.refresh_token.encode()), _h(connector)),
+            )
+        return cur.rowcount == 1
+
     def credentials_for(self, connector: str) -> Credentials | None:
         row = self.db.execute("SELECT uid, token FROM users WHERE connector_hash = ?", (_h(connector),)).fetchone()
         if not row or not row[1]:
