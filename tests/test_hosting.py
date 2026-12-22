@@ -137,3 +137,12 @@ def test_threaded_tools_keep_their_schemas_and_arguments(client, monkeypatch):
     monkeypatch.setattr(moodle_client, "call", lambda site, token, fn, **p: seen.update(fn=fn, **p) or [])
     rpc("tools/call", {"name": "moodle_get_course_contents", "arguments": {"course_id": 42}})
     assert seen == {"fn": "core_course_get_contents", "courseid": 42}
+
+
+def test_container_user_has_a_home_directory():
+    """CheeseFork caches its course catalog under ~/.cache, so the non-root container user needs a writable home.
+    Without it every cheesefork_* tool fails with 'Permission denied: /home/app' (seen on the first real deploy)."""
+    from pathlib import Path
+    dockerfile = (Path(__file__).parent.parent / "Dockerfile").read_text()
+    useradd = next(line for line in dockerfile.splitlines() if "useradd" in line)
+    assert "--create-home" in useradd and "--no-create-home" not in useradd
