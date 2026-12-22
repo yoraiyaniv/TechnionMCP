@@ -194,15 +194,23 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
     <h3>Codex</h3>
     <pre class=snip>codex mcp add technion --url {{LINK}}</pre>
 
-    <h3>Muse (Meta), and any app with a &ldquo;website + key&rdquo; form</h3>
-    <p>In Muse, open the settings for connectors and choose <b>Add custom connector</b>. It has two fields:</p>
+    <h3>Muse (Meta)</h3>
+    <p>Muse builds the connection when you ask it to, and keeps your key in its secure store. Follow these steps in order:</p>
     <ol>
-     <li><b>Website:</b> <pre class=snip>{{ENDPOINT}}</pre></li>
-     <li><b>The key field</b> (it is masked, which is why it is the right place for a secret):
+     <li>Start a <b>new</b> Muse chat and send this message. It has no secret in it:
+      <pre class=snip>Create a custom connector for a remote MCP server (streamable HTTP, no OAuth).
+Endpoint: {{ENDPOINT}}  (nothing after /mcp, no key in the URL)
+The secret key must be sent as the HTTP header  Authorization: Bearer &lt;key&gt;.
+Do NOT put the key in the URL. Show me the Connect card so I can enter the key
+securely, then test it and list the tools.</pre></li>
+     <li>Tap <b>Connect</b> on the card and paste <b>only the key</b> into the secure dialog:
       <pre class=snip>{{KEY}}</pre></li>
+     <li>Muse tests it and lists the tools. In Muse&rsquo;s settings, keep approvals on for anything that changes your data,
+      such as editing your CheeseFork schedule.</li>
     </ol>
-    <p class=muted>The key is the last part of your link. Don&rsquo;t paste your link or key into a Muse chat message: that
-    leaves it in the conversation history.</p>
+    <p class=muted><b>Why not put the key in the address?</b> Muse&rsquo;s secure store swaps your real key in for HTTP
+    headers, but it sent a placeholder when the key was part of the web address, and the server rejected it. Never paste your
+    key into the Muse chat itself: that leaves it in the conversation history.</p>
     <p><b>Read this before connecting Moodle to Muse.</b> Muse&rsquo;s own dialog says information from a connector becomes part of
     your AI interactions, which Meta uses to improve its AI, and that Meta does not review custom connectors. Whatever the tools
     return, such as your course list, would be covered by that. If that is not acceptable to you, don&rsquo;t connect it there.
