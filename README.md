@@ -66,11 +66,11 @@ user-level settings, never in a project folder that gets shared or committed.
 | VS Code (Copilot) | Command Palette → **MCP: Add Server** → HTTP, or user `mcp.json`: `{"servers": {"technion": {"type": "http", "url": "<link>"}}}` |
 | Gemini CLI | `~/.gemini/settings.json`: `{"mcpServers": {"technion": {"httpUrl": "<link>"}}}`, then `/mcp` to check |
 | Codex | `codex mcp add technion --url <link>` |
-| Muse (Meta) | No settings screen: ask Muse to "build a custom integration to this MCP server", reachable over HTTP with no authentication, and save it as a skill. Keep approvals on for actions that change data |
+| Muse (Meta), or any app with a "website + key" form | Add custom connector: **Website** `https://your-domain/mcp`, **key** = the last part of your link (sent as `Authorization: Bearer <key>`, a bare `Authorization` value, or `X-API-Key`). Read Meta's note in that dialog first: connector data becomes part of your AI interactions, which Meta uses to improve its AI |
 
-These come from each app's public docs and third-party guides, and were not all tried against this server. The Muse
-steps are the least certain: they are from third-party guides and not Meta's docs, and Muse may keep the link in the
-chat history (if that worries you, use "Disconnect and delete my data" and connect again for a new link). The server
+These come from each app's public docs and third-party guides, and were not all tried against this server. Don't paste the
+link or key into a Muse chat message, which keeps it in the history (if you did, use "Disconnect and delete my data" and
+connect again for a new one). The server
 has to be on a public HTTPS address for any hosted app (Claude, ChatGPT, Muse) to reach it.
 
 ## Local
