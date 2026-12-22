@@ -86,6 +86,8 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
  .ok{color:var(--ok)} .err{color:var(--err)} .row{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
  footer{color:var(--muted);font-size:.85rem;margin-top:2rem}
  .acct{border-top:1px solid var(--line);margin-top:.9rem;padding-top:.7rem}
+ details{margin-top:1rem;border-top:1px solid var(--line);padding-top:.7rem} summary{cursor:pointer;font-weight:600}
+ details h3{font-size:1rem;margin:1.1rem 0 .2rem} .snip{user-select:all}
 </style>
 <main>
 <div class=brand><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="48" height="48" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#1f3a5f"/><path d="M30 36h68v18H73v46H55V54H30z" fill="#fff"/><circle cx="98" cy="98" r="9" fill="#f5b400"/></svg></div>
@@ -140,6 +142,62 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
      <div class=row><button id=copy>Copy link</button></div></li>
     <li>Then ask Claude, for example: &ldquo;list my Moodle courses&rdquo; or &ldquo;show my CheeseFork schedule&rdquo;.</li>
    </ol>
+   <details>
+    <summary>Using a different app? ChatGPT, Cursor, VS Code, Gemini CLI, Codex, Claude Code, Muse</summary>
+    <p class=muted>Every app below takes the same private link. Your link is filled in for you. Put it in your own user-level
+    settings, not in a project folder you share or commit, because anyone who has it can use your logins.</p>
+
+    <h3>Claude Code</h3>
+    <pre class=snip>claude mcp add --transport http technion {{LINK}}</pre>
+
+    <h3>ChatGPT</h3>
+    <ol>
+     <li>Open <b>Settings &rarr; Connectors</b> (called Apps in newer versions), then <b>Advanced</b>, and turn on <b>Developer mode</b>.</li>
+     <li>Create a connector. Name it Technion and paste your link as the MCP server URL.</li>
+     <li>For authentication choose <b>No authentication</b>: the link itself is the secret.</li>
+     <li>Switch the connector on in the chat where you want to use it.</li>
+    </ol>
+    <p class=muted>Custom connectors depend on your ChatGPT plan, and on your workspace admin for Business and Enterprise. Menu names change.</p>
+
+    <h3>Cursor</h3>
+    <p class=muted>Add to <b>~/.cursor/mcp.json</b> (the global file, not a project's <b>.cursor/mcp.json</b>):</p>
+    <pre class=snip>{
+  "mcpServers": {
+    "technion": { "url": "{{LINK}}" }
+  }
+}</pre>
+
+    <h3>VS Code (GitHub Copilot)</h3>
+    <p class=muted>Run <b>MCP: Add Server</b> from the Command Palette and choose HTTP, or add this to your user-level <b>mcp.json</b>:</p>
+    <pre class=snip>{
+  "servers": {
+    "technion": { "type": "http", "url": "{{LINK}}" }
+  }
+}</pre>
+
+    <h3>Gemini CLI</h3>
+    <p class=muted>Add to <b>~/.gemini/settings.json</b>, restart, then type <b>/mcp</b> to check it connected:</p>
+    <pre class=snip>{
+  "mcpServers": {
+    "technion": { "httpUrl": "{{LINK}}" }
+  }
+}</pre>
+
+    <h3>Codex</h3>
+    <pre class=snip>codex mcp add technion --url {{LINK}}</pre>
+
+    <h3>Muse (Meta)</h3>
+    <p>Muse has no &ldquo;add MCP server&rdquo; setting. You ask Muse to build the connection:</p>
+    <ol>
+     <li>Message Muse: &ldquo;Build a custom integration to this MCP server and save it as a skill. It is reachable over HTTP and needs no authentication.&rdquo; Then give it your link.</li>
+     <li>Let it test the tools, and check the skill was saved.</li>
+     <li>In Muse&rsquo;s settings, leave approvals on for anything that changes your data, such as editing your CheeseFork schedule.</li>
+    </ol>
+    <p class=muted>Heads up: this is from third-party guides, not Meta&rsquo;s own docs, and has not been tested here. Muse may keep your link in the chat history.
+    If you are worried about that, press &ldquo;Disconnect and delete my data&rdquo; below and connect again to get a new link. Meta does not review custom connectors.</p>
+
+    <p class=muted>Not tested in every app. If a menu or file name differs, check that app&rsquo;s own MCP help for &ldquo;remote&rdquo; or &ldquo;streamable HTTP&rdquo; servers.</p>
+   </details>
    <p class=row><button id=del class=ghost>Disconnect and delete my data</button></p>
   </div>
   <p class=muted id=s3-wait>Your link will appear here after step 2.</p>
@@ -176,6 +234,10 @@ function render() {
   setStep("s3", linked() ? "active" : "locked");
   $("result").hidden = !linked(); $("s3-wait").hidden = linked();
   if (url) $("link").textContent = url;
+  document.querySelectorAll(".snip").forEach((el) => {
+    el.dataset.tpl = el.dataset.tpl || el.textContent;  // keep the {{LINK}} template; fill in the user's link
+    el.textContent = el.dataset.tpl.split("{{LINK}}").join(url || "YOUR-LINK");
+  });
 }
 function remember(u) {
   url = u;

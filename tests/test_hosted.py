@@ -210,3 +210,11 @@ def test_extension_zip_includes_moodle_login(client):
     assert "cheesefork-extension/moodle.js" in names and "cheesefork-extension/background.js" in names
     assert "moodle26.technion.ac.il" in z.read("cheesefork-extension/manifest.json").decode()
     assert "connect-moodle" in c.get("/").text
+
+
+def test_setup_page_explains_other_apps_without_exposing_a_link(client):
+    c, _ = client
+    page = c.get("/").text
+    for expected in ("claude mcp add --transport http", "codex mcp add", "httpUrl", "mcpServers", "Developer mode", "Muse", "{{LINK}}"):
+        assert expected in page
+    assert "/mcp/" not in page  # the page is static and holds no one's link
