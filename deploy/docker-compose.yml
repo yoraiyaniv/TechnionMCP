@@ -1,0 +1,38 @@
+# Run from this folder:  docker compose up -d --build
+# app   = the MCP server. It publishes no port: only Caddy can reach it.
+# caddy = HTTPS in front of it (gets and renews the certificate by itself).
+services:
+  app:
+    build:
+      context: ..
+    image: technion-mcp:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TECHNION_MCP_PUBLIC_URL: https://${DOMAIN}
+      # Safe because nothing but Caddy can reach this container, and Caddy sets X-Forwarded-For itself.
+      # It makes the rate limits see each visitor's real address instead of Caddy's.
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:
