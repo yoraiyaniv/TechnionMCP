@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "CheeseFork for Claude",
+  "version": "0.1.0",
+  "description": "One-click connect your CheeseFork account to Claude.",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://cheesefork.cf/*", "http://localhost:8000/*"],
+  "action": { "default_popup": "popup.html" }
+}
