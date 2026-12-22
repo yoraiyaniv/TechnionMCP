@@ -78,6 +78,18 @@ Users stay connected (their data is on a Docker volume). The server is down for 
 - **Disk:** the database is tiny. Docker images are what fill a small disk; `docker image prune` clears old ones.
 - **One server only.** The user store is a single SQLite file, so do not run two copies of the app.
 
+## When an app says "something went wrong" and you cannot tell why
+The server writes no request log, because the URL path is a user's private link. To see what a client actually sends,
+turn on a **redacted** log for a few minutes (keys and link secrets are removed; you see only method, path and status):
+
+    cd ~/TechnionMCP/deploy
+    sh debug-log.sh on        # then try the failing app once
+    sh debug-log.sh show      # e.g.  POST /mcp -> 401
+    sh debug-log.sh off       # always turn it off again
+
+Reading it: no lines means the app never reached the server; `POST / -> 405` means its address is missing `/mcp`;
+`POST /mcp -> 401` means the key is wrong or missing; `200` means the server is fine.
+
 ## Troubleshooting
 | Symptom | Likely cause |
 | --- | --- |
