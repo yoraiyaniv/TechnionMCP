@@ -38,6 +38,11 @@ Test the extension logic with `node --test extension/test`.
       -e TECHNION_MCP_SECRET_KEY=... -e TECHNION_MCP_PUBLIC_URL=https://your.domain \
       technion-mcp
 
+Before choosing a host, run `python3 scripts/probe_moodle.py` on it (standard library only). Technion's Moodle drops
+a share of new connections, and the result differs by network and by time of day, so run it a few times at
+different hours. If it reports a certificate problem, the probing machine's Python lacks a CA bundle: follow the
+hint it prints.
+
 Put an HTTPS reverse proxy (Caddy, nginx) in front. Two things matter there: do not log request paths (the path
 `/mcp/<secret>` is the user's private link; the app itself runs with access logging off), and set
 `FORWARDED_ALLOW_IPS` to the proxy's address so rate limits see real client addresses. `GET /healthz` is the
