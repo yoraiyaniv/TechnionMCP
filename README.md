@@ -1,11 +1,17 @@
 # technion-mcp
 
-MCP servers for Technion tools: Moodle (local) and CheeseFork (local or hosted).
+One MCP server for Technion tools: Moodle and CheeseFork, local or hosted. The hosted server exposes both behind a single private link per user.
 
-## Hosted CheeseFork (single setup page)
+## Hosted (single setup page)
 Users open the server's home page and follow three steps on it: install the extension (the page serves
-`/extension.zip`, pre-configured with the server's address), press **Connect** while signed in to cheesefork.cf,
-and paste the private link it shows into Claude → Settings → Connectors → Add custom connector.
+`/extension.zip`, pre-configured with the server's address), connect **Moodle** and/or **CheeseFork**, and paste the
+private link it shows into Claude → Settings → Connectors → Add custom connector. Tools are named `moodle_*` and
+`cheesefork_*`; a service the user has not connected returns a clear "not connected" error.
+
+**Moodle** uses the extension too: Moodle's SSO ends in a redirect to `moodlemobile://token=...`, which a web page
+cannot receive. The extension opens the login tab, reads that redirect with `webRequest`, and sends it to the server,
+which checks it against a single-use passport and stores the token encrypted. **CheeseFork** is connected while the
+user is signed in on cheesefork.cf, as before.
 
 Run the server:
 
@@ -15,8 +21,15 @@ Run the server:
     export TECHNION_MCP_DB=/data/users.db
     technion-mcp-hosted
 
-Keep `TECHNION_MCP_SECRET_KEY` safe and stable: it encrypts every stored CheeseFork refresh token, and losing it
-locks everyone out. The connector link is a bearer secret; anyone with it can edit that user's calendar.
+Optional: `TECHNION_MCP_MOODLE_SITE` (default `https://moodle26.technion.ac.il`; if you change it, also change
+`MOODLE_SITE` in `extension/config.js` and `host_permissions` in `extension/manifest.json`).
+
+Keep `TECHNION_MCP_SECRET_KEY` safe and stable: it encrypts every stored CheeseFork refresh token and Moodle token,
+and losing it locks everyone out. The connector link is a bearer secret: anyone with it can edit that user's calendar
+and read their Moodle account. Moodle tokens last until the site's admin-set expiry; users reconnect when a tool
+reports an invalid token. Check with Technion's admins before offering this to many students.
+
+Test the extension logic with `node --test extension/test`.
 
 ## Local
     technion-mcp cheesefork-login   # needs a pasted token, see hosted flow

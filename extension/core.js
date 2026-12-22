@@ -41,7 +41,10 @@ async function connectAccount() {
       method: "POST",
       body: JSON.stringify({ connector: connectorUrl.split("/").pop(), ...token }),
     });
-    if (refresh.ok) return { ok: true, connectorUrl, reused: true };
+    if (refresh.ok) {
+      await chrome.storage.local.set({ cheeseforkConnected: true });
+      return { ok: true, connectorUrl, reused: true };
+    }
     // The server no longer knows this link (deleted or reset): fall through and make a new one.
   }
   const start = await (await fetch(`${SERVER_URL}/api/start`, { method: "POST" })).json();
@@ -50,9 +53,20 @@ async function connectAccount() {
     body: JSON.stringify({ key: start.upload_key, ...token }),
   });
   if (!up.ok) return { ok: false, message: `Server refused the login (${up.status}).` };
-  await chrome.storage.local.set({ connectorUrl: start.connector_url });
+  await chrome.storage.local.set({ connectorUrl: start.connector_url, cheeseforkConnected: true });
   return { ok: true, connectorUrl: start.connector_url };
 }
+
+// The link everything hangs off: reuse ours, or ask the server for a new one (also used before the first Moodle login).
+async function ensureAccount() {
+  const { connectorUrl } = await chrome.storage.local.get("connectorUrl");
+  if (connectorUrl) return connectorUrl;
+  const start = await (await fetch(`${SERVER_URL}/api/start`, { method: "POST" })).json();
+  await chrome.storage.local.set({ connectorUrl: start.connector_url });
+  return start.connector_url;
+}
+
+const FORGET_KEYS = ["connectorUrl", "cheeseforkConnected", "moodleConnected", "moodleError", "pendingMoodleTab"];
 
 // Deletes this user's data on the server and forgets the link here. Returns {ok, message}.
 async function deleteAccount() {
@@ -60,6 +74,6 @@ async function deleteAccount() {
   if (!connectorUrl) return { ok: true, message: "Nothing to delete." };
   const r = await fetch(`${SERVER_URL}/delete`, { method: "POST", body: new URLSearchParams({ connector: connectorUrl }) });
   if (r.status !== 200 && r.status !== 404) return { ok: false, message: `Server error (${r.status}). Nothing was changed.` };
-  await chrome.storage.local.remove("connectorUrl");
+  await chrome.storage.local.remove(FORGET_KEYS);
   return { ok: true, message: r.status === 200 ? "Deleted. Your login was removed from the server." : "The server had no data for this link. Cleared it here." };
 }

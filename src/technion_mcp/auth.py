@@ -35,9 +35,17 @@ def decode_callback(callback: str, site: str, passport: str) -> Credentials:
     The base64 payload is `siteid:::token[:::privatetoken]`, where siteid is
     md5(site + passport). Checking it guards against a spoofed callback.
     """
-    payload = callback.strip().split("token=", 1)[-1]
+    if not callback.strip().startswith("moodlemobile://token="):
+        raise ValueError(
+            "That is not the callback link. It must start with `moodlemobile://token=` "
+            "and appears only after you finish the SSO login."
+        )
+    payload = callback.strip().split("token=", 1)[1]
     payload += "=" * (-len(payload) % 4)
-    parts = base64.b64decode(payload).decode().split(":::")
+    try:
+        parts = base64.b64decode(payload).decode().split(":::")
+    except ValueError:
+        raise ValueError("The callback link's token could not be decoded; copy the whole link.") from None
     if len(parts) < 2:
         raise ValueError("Callback did not contain a token")
     if parts[0] != hashlib.md5((site + passport).encode()).hexdigest():

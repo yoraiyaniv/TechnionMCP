@@ -108,3 +108,105 @@ def test_status_reflects_deletion(client):
     assert status() is True
     c.post("/delete", data={"connector": connector})
     assert status() is False
+
+
+# ---- Moodle ----
+import base64
+import hashlib
+import json as _json
+from urllib.parse import parse_qs, urlparse
+
+from technion_mcp import client as moodle_client
+
+SITE = "https://moodle.test"
+
+
+@pytest.fixture(autouse=True)
+def moodle_site(monkeypatch):
+    monkeypatch.setenv("TECHNION_MCP_MOODLE_SITE", SITE)
+
+
+def start_moodle(c):
+    connector, key = onboard(c)
+    launch = c.post("/api/moodle/start", content=_json.dumps({"connector": connector})).json()["launch_url"]
+    return connector, key, launch, parse_qs(urlparse(launch).query)["passport"][0]
+
+
+def callback_for(passport, token="SECRETTOKEN", site=SITE):
+    siteid = hashlib.md5((site + passport).encode()).hexdigest()
+    return "moodlemobile://token=" + base64.b64encode(f"{siteid}:::{token}:::PRIV".encode()).decode()
+
+
+def post_token(c, connector, callback):
+    return c.post("/api/moodle/token", content=_json.dumps({"connector": connector, "callback": callback}))
+
+
+def test_moodle_start_rejects_unknown_link_and_junk(client):
+    c, _ = client
+    assert c.post("/api/moodle/start", content='{"connector":"nope"}').status_code == 403
+    assert c.post("/api/moodle/start", content="not json").status_code == 400
+
+
+def test_moodle_connect_status_and_tools(client, monkeypatch):
+    c, store = client
+    connector, key, launch, passport = start_moodle(c)
+    assert launch.startswith(f"{SITE}/admin/tool/mobile/launch.php?")
+    assert rpc(c, connector, "tools/list").status_code == 404  # nothing connected yet
+    status = lambda: c.post("/api/status", content=_json.dumps({"connector": connector})).json()
+    assert status() == {"connected": False, "cheesefork": False, "moodle": False}
+
+    assert post_token(c, connector, callback_for(passport)).json() == {"ok": True}
+    assert status() == {"connected": True, "cheesefork": False, "moodle": True}
+    assert store.moodle_for(connector, SITE).token == "SECRETTOKEN"
+    assert b"SECRETTOKEN" not in open(store.db.execute("PRAGMA database_list").fetchone()[2], "rb").read()
+    assert post_token(c, connector, callback_for(passport)).status_code == 403  # passport is single use
+
+    names = {t["name"] for t in rpc(c, connector, "tools/list").json()["result"]["tools"]}
+    assert {"moodle_list_courses", "moodle_get_site_info", "cheesefork_get_schedule"} <= names
+
+    seen = {}
+    def fake_call(site, token, function, **params):
+        seen.update(site=site, token=token, function=function)
+        return {"fullname": "Test User", "userid": 7}
+    monkeypatch.setattr(moodle_client, "call", fake_call)
+    res = rpc(c, connector, "tools/call", {"name": "moodle_get_site_info", "arguments": {}}).json()
+    assert "Test User" in str(res["result"])
+    assert seen == {"site": SITE, "token": "SECRETTOKEN", "function": "core_webservice_get_site_info"}
+
+    # CheeseFork can join the same link later.
+    assert c.post("/api/token", content=_json.dumps({"connector": connector, "uid": "u", "refreshToken": "r"})).status_code == 200
+    assert status() == {"connected": True, "cheesefork": True, "moodle": True}
+
+
+def test_moodle_rejects_bad_callbacks(client):
+    c, store = client
+    connector, _, _, passport = start_moodle(c)
+    assert post_token(c, connector, "https://moodle.test/launch.php").status_code == 400
+    assert post_token(c, connector, callback_for("a-different-passport")).status_code == 400
+    assert post_token(c, connector, callback_for(passport, site="https://evil.test")).status_code == 400
+    assert post_token(c, "unknown", callback_for(passport)).status_code == 403
+    assert store.moodle_for(connector, SITE) is None
+
+
+def test_unconnected_service_fails_closed(client):
+    c, _ = client
+    # Moodle only: CheeseFork tools must error, not read the server's own credentials file.
+    connector, _, _, passport = start_moodle(c)
+    post_token(c, connector, callback_for(passport))
+    res = rpc(c, connector, "tools/call", {"name": "cheesefork_get_schedule", "arguments": {"semester": "202601"}}).json()
+    assert "CheeseFork is not connected" in str(res)
+
+    # CheeseFork only: Moodle tools must error, not read the server's own token file.
+    connector2, key2 = onboard(c)
+    c.post("/api/token", content=f'{{"key":"{key2}","uid":"u","refreshToken":"r"}}')
+    res = rpc(c, connector2, "tools/call", {"name": "moodle_get_site_info", "arguments": {}}).json()
+    assert "Moodle is not connected" in str(res)
+
+
+def test_extension_zip_includes_moodle_login(client):
+    c, _ = client
+    z = zipfile.ZipFile(io.BytesIO(c.get("/extension.zip").content))
+    names = z.namelist()
+    assert "cheesefork-extension/moodle.js" in names and "cheesefork-extension/background.js" in names
+    assert "moodle26.technion.ac.il" in z.read("cheesefork-extension/manifest.json").decode()
+    assert "connect-moodle" in c.get("/").text

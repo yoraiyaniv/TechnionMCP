@@ -19,13 +19,14 @@
   footer { margin-top: 12px; font-size: 12px; color: var(--muted); }
   a { color: inherit; }
 </style>
-<header><img src="icon-48.png" alt=""><div><h1>CheeseFork for Claude</h1><small>Let Claude edit your schedule</small></div></header>
-<div id="msg" class="status">Sign in at cheesefork.cf, then press Connect.</div>
+<header><img src="icon-48.png" alt=""><div><h1>Technion for Claude</h1><small>Moodle and CheeseFork</small></div></header>
+<div id="msg" class="status">Connect Moodle, or sign in at cheesefork.cf and connect CheeseFork.</div>
 <code id="link" hidden></code>
 <div class="row">
-  <button id="go" class="primary">Connect</button>
-  <button id="copy" class="secondary" hidden>Copy link</button>
+  <button id="moodle" class="primary">Connect Moodle</button>
+  <button id="go" class="primary">Connect CheeseFork</button>
 </div>
+<div class="row" style="margin-top:8px"><button id="copy" class="secondary" hidden>Copy link</button></div>
 <div class="row" style="margin-top:8px"><button id="del" class="secondary" hidden>Disconnect and delete my data</button></div>
 <footer><a id="setup" href="#" target="_blank">Open the setup guide</a></footer>
 <script src="config.js"></script>
