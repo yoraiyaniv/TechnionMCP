@@ -6,7 +6,9 @@ TECHNION_MCP_DB (default users.db), TECHNION_MCP_PUBLIC_URL (e.g. https://mcp.ex
 import contextlib
 import io
 import json
+import logging
 import os
+import re
 import zipfile
 from pathlib import Path
 
@@ -30,6 +32,7 @@ from .ratelimit import RateLimiter
 from .store import Store
 
 CHEESEFORK_ORIGIN = "https://cheesefork.cf"
+log = logging.getLogger("technion_mcp.hosted")
 
 
 def moodle_site() -> str:
@@ -451,12 +454,19 @@ class Router:
         path = scope.get("path", "")  # lifespan events have no path
         if scope["type"] == "lifespan" or not (path == "/mcp" or path.startswith("/mcp/")):
             return await self.web(scope, receive, send)
-        via_header = path in ("/mcp", "/mcp/")
-        secret = key_from_headers(scope) if via_header else path.split("/")[2]
+        # Ignore empty segments, so "/mcp//key" and "/mcp/key/" (clients that join "/mcp/" and "/key" or add a slash)
+        # reach the same place as "/mcp/key". The key itself is still matched exactly, apart from stray whitespace.
+        parts = [p for p in path.split("/") if p]
+        via_header = len(parts) == 1
+        secret = key_from_headers(scope) if via_header else parts[1].strip()
         store: Store = self.web.state.store
         creds = store.credentials_for(secret) if secret else None
         moodle = store.moodle_for(secret, moodle_site()) if secret else None
         if not creds and not moodle:
+            # Log only the SHAPE of the rejected key (letters, digits, "-" and "_" masked), never its characters, so a
+            # client that mangles the key (extra slash, space, newline, wrong length) can be diagnosed.
+            raw = scope["path"] if not via_header else (dict(scope["headers"]).get(b"authorization", b"").decode("latin-1"))
+            log.warning("unknown key via %s, shape %r", "header" if via_header else "path", re.sub(r"[A-Za-z0-9_-]", "x", raw))
             if via_header:  # tell the client its key is missing or wrong, so it shows an auth error
                 return await Response("Missing or unknown key", 401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
             return await Response("Unknown or not connected", 404)(scope, receive, send)
