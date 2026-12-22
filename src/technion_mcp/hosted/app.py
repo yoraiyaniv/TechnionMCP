@@ -87,7 +87,7 @@ SETUP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="
  .acct{border-top:1px solid var(--line);margin-top:.9rem;padding-top:.7rem}
 </style>
 <main>
-<div class=brand>&#129472;</div>
+<div class=brand><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="48" height="48" aria-hidden="true"><rect width="128" height="128" rx="28" fill="#1f3a5f"/><path d="M30 36h68v18H73v46H55V54H30z" fill="#fff"/><circle cx="98" cy="98" r="9" fill="#f5b400"/></svg></div>
 <h1>Technion for Claude</h1>
 <p class=lead>Let Claude see your Moodle courses and edit your CheeseFork schedule. Three quick steps, about a minute.</p>
 <div class=banner id=welcome hidden>Extension installed! Next: connect your accounts.</div>
