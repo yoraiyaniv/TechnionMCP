@@ -8,12 +8,15 @@ import io
 import json
 import logging
 import os
+import mimetypes
 import re
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
+import anyio
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
@@ -24,10 +27,11 @@ from ..cheesefork import service
 from ..cheesefork.auth import Credentials, TokenSource
 from ..cheesefork.firestore import SemesterDoc
 from ..cheesefork.tools import register
-from ..client import MoodleClient
+from ..client import MoodleClient, MoodleError, TokenExpired
 from ..moodle_tools import NotConnected, current_client
 from ..moodle_tools import register as register_moodle
 from ..threaded import in_thread
+from .links import FileLinks
 from .ratelimit import RateLimiter
 from .store import Store
 
@@ -46,7 +50,7 @@ class CheeseForkNotConnected:
         raise RuntimeError("CheeseFork is not connected for this link. Open the extension and click Connect CheeseFork.")
 
 
-def build_mcp() -> FastMCP:
+def build_mcp(file_links: FileLinks | None = None) -> FastMCP:
     mcp = FastMCP(
         "technion",
         stateless_http=True,
@@ -58,7 +62,7 @@ def build_mcp() -> FastMCP:
     add_tool = mcp.tool
     mcp.tool = lambda *a, **k: (lambda fn: add_tool(*a, **k)(in_thread(fn)))
     register(mcp)
-    register_moodle(mcp)
+    register_moodle(mcp, file_links)
     return mcp
 
 
@@ -341,6 +345,31 @@ def too_many(request: Request, bucket: str) -> Response | None:
     return JSONResponse({"error": "too many requests, try again later"}, 429, {"Retry-After": "3600"})
 
 
+SAFE_TO_SERVE_AS_IS = {"application/pdf"}
+
+
+async def download_file(request: Request) -> Response:
+    """Open a short-lived file link made by moodle_get_file_link: fetch the file from Moodle and pass it on."""
+    if (limited := too_many(request, "download")) is not None:
+        return limited
+    link = request.app.state.file_links.take(request.path_params["token"])
+    if link is None:
+        return Response("This link expired or does not exist.", 404, headers={"Cache-Control": "no-store"})
+    try:
+        async with request.app.state.download_slots:  # a few at a time: each holds a whole file in memory
+            data = await anyio.to_thread.run_sync(link.client.download, link.url)
+    except TokenExpired:
+        return Response("The Moodle login behind this link expired. Reconnect Moodle and ask again.", 502)
+    except MoodleError as e:
+        return Response(str(e), 502)
+    kind = (link.mimetype or mimetypes.guess_type(link.filename)[0] or "").casefold()
+    # Always a download, never rendered: a course file must not run as a page on this site's origin.
+    return Response(data, media_type=kind if kind in SAFE_TO_SERVE_AS_IS else "application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(link.filename)}",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer"})
+
+
 async def healthz(request: Request) -> Response:
     request.app.state.store.db.execute("SELECT 1")  # fails (500) if the database is unusable
     return JSONResponse({"ok": True})
@@ -485,7 +514,10 @@ class Router:
 
 
 def create_app(store: Store | None = None) -> Router:
-    mcp = build_mcp()
+    public_url = os.environ.get("TECHNION_MCP_PUBLIC_URL")
+    # Links need the server's own public address. Without it (a bare local run) the link tool is not offered.
+    file_links = FileLinks(public_url) if public_url else None
+    mcp = build_mcp(file_links)
     mcp_app = mcp.streamable_http_app()
 
     @contextlib.asynccontextmanager
@@ -498,6 +530,7 @@ def create_app(store: Store | None = None) -> Router:
             Route("/", home),
             Route("/healthz", healthz),
             Route("/extension.zip", extension_zip),
+            Route("/dl/{token}/{name:path}", download_file),
             Route("/api/start", api_start, methods=["POST"]),
             Route("/api/token", api_token, methods=["POST", "OPTIONS"]),
             Route("/api/status", api_status, methods=["POST"]),
@@ -508,7 +541,10 @@ def create_app(store: Store | None = None) -> Router:
         lifespan=lifespan,
     )
     web.state.store = store or make_store()
-    web.state.limits = {"start": RateLimiter(60, 3600), "moodle": RateLimiter(120, 3600)}
+    web.state.limits = {"start": RateLimiter(60, 3600), "moodle": RateLimiter(120, 3600),
+                        "download": RateLimiter(120, 3600)}
+    web.state.file_links = file_links or FileLinks("http://localhost")  # route stays valid; it just has no links
+    web.state.download_slots = anyio.Semaphore(4)
     return Router(web, mcp_app)
 
 
