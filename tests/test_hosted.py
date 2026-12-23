@@ -240,10 +240,11 @@ def test_key_in_a_header_works_like_the_link(client, monkeypatch):
     assert c.post("/mcpx", json=body, headers=base).status_code in (404, 405)  # not swallowed by the MCP route
 
 
-def test_setup_page_has_the_website_and_key_fields_for_muse(client):
+def test_setup_page_has_the_verified_muse_recipe(client):
     c, _ = client
     page = c.get("/").text
-    assert "{{ENDPOINT}}" in page and "{{KEY}}" in page and "Add custom connector" in page
+    assert "{{ENDPOINT}}" in page and "{{KEY}}" in page
+    assert "Authorization: Bearer" in page and "Do NOT put the key in the URL" in page  # header, not the URL path
     assert "improve its AI" in page  # the privacy warning from Meta's own dialog
     assert "/mcp/" not in page
 
